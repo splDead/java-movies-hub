@@ -32,73 +32,83 @@ public class MoviesHandler extends BaseHttpHandler {
             case "GET":
                 if (!path.equals("/movies") && !path.equals("/movies/")) {
                     handleGetMovieById(exchange, path);
-                    break;
+                } else {
+                    handleGetMovie(exchange);
                 }
-
-                String query = exchange.getRequestURI().getQuery();
-
-                List<Movie> allMovies = store.getStore().values().stream()
-                        .flatMap(List::stream)
-                        .collect(Collectors.toList());
-
-                if (query == null || query.isEmpty()) {
-                    sendJson(exchange, 200, gson.toJson(allMovies));
-                    break;
-                }
-
-                handleFilteredMovieByYear(exchange, query, allMovies);
                 break;
             case "POST":
                 String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
                 if (contentType == null || !contentType.toLowerCase().contains("application/json")) {
                     errorResponse = new ErrorResponse("Неправильно значение заголовка", List.of("Ожидается Content-Type: application/json"));
                     sendJson(exchange, 415, gson.toJson(errorResponse));
-                    break;
-                }
-
-                try {
-                    String body = readRequestBody(exchange);
-                    Movie movie = gson.fromJson(body, Movie.class);
-
-                    if (movie == null) {
-                        errorResponse = new ErrorResponse("Ошибка", List.of("Тело запроса не может быть пустым"));
-                        sendJson(exchange, 400, gson.toJson(errorResponse));
-                        break;
-                    }
-
-                    movie.validate();
-
-                    store.addMovie(movie);
-
-                    sendJson(exchange, 201, gson.toJson(movie));
-                } catch (JsonSyntaxException e) {
-                    errorResponse = new ErrorResponse("Ошибка", List.of("Некорректный формат JSON. Проверьте синтаксис запроса."));
-                    sendJson(exchange, 400, gson.toJson(errorResponse));
-                } catch (MovieValidationException e) {
-                    errorResponse = new ErrorResponse("Ошибка валидации", e.getDetails());
-                    sendJson(exchange, 422, gson.toJson(errorResponse));
-                } catch (Exception e) {
-                    errorResponse = new ErrorResponse("Ошибка", List.of("Некорректный формат запроса"));
-                    sendJson(exchange, 400, gson.toJson(errorResponse));
+                } else {
+                    handlePostMovie(exchange);
                 }
                 break;
             case "DELETE":
-                int movieIdToDelete = parseAndValidateId(exchange, path);
-                if (movieIdToDelete == -1) {
-                    break;
-                }
-
-                boolean isDeleted = store.deleteMovie(movieIdToDelete);
-                if (isDeleted) {
-                    sendNoContent(exchange);
-                } else {
-                    errorResponse = new ErrorResponse("Ошибка", List.of("Фильм с id " + movieIdToDelete + " не найден"));
-                    sendJson(exchange, 404, gson.toJson(errorResponse));
-                }
+                handleDeleteMovie(exchange, path);
                 break;
             default:
                 errorResponse = new ErrorResponse("Ошибка", List.of("Неподдерживаемый HTTP-метод"));
                 sendJson(exchange, 405, gson.toJson(errorResponse));
+        }
+    }
+
+    private void handleDeleteMovie(HttpExchange exchange, String path) throws IOException {
+        int movieIdToDelete = parseAndValidateId(exchange, path);
+        if (movieIdToDelete == -1) {
+            return;
+        }
+
+        boolean isDeleted = store.deleteMovie(movieIdToDelete);
+        if (isDeleted) {
+            sendNoContent(exchange);
+        } else {
+            ErrorResponse errorResponse = new ErrorResponse("Ошибка", List.of("Фильм с id " + movieIdToDelete + " не найден"));
+            sendJson(exchange, 404, gson.toJson(errorResponse));
+        }
+    }
+
+    private void handlePostMovie(HttpExchange exchange) throws IOException {
+        ErrorResponse errorResponse;
+
+        try {
+            String body = readRequestBody(exchange);
+            Movie movie = gson.fromJson(body, Movie.class);
+
+            if (movie == null) {
+                errorResponse = new ErrorResponse("Ошибка", List.of("Тело запроса не может быть пустым"));
+                sendJson(exchange, 400, gson.toJson(errorResponse));
+                return;
+            }
+
+            movie.validate();
+
+            store.addMovie(movie);
+
+            sendJson(exchange, 201, gson.toJson(movie));
+        } catch (JsonSyntaxException e) {
+            errorResponse = new ErrorResponse("Ошибка", List.of("Некорректный формат JSON. Проверьте синтаксис запроса."));
+            sendJson(exchange, 400, gson.toJson(errorResponse));
+        } catch (MovieValidationException e) {
+            errorResponse = new ErrorResponse("Ошибка валидации", e.getDetails());
+            sendJson(exchange, 422, gson.toJson(errorResponse));
+        } catch (Exception e) {
+            errorResponse = new ErrorResponse("Ошибка", List.of("Некорректный формат запроса"));
+            sendJson(exchange, 400, gson.toJson(errorResponse));
+        }
+    }
+
+    private void handleGetMovie(HttpExchange exchange) throws IOException {
+        String query = exchange.getRequestURI().getQuery();
+        List<Movie> allMovies = store.getStore().values().stream()
+                .flatMap(List::stream)
+                .collect(Collectors.toList());
+
+        if (query == null || query.isEmpty()) {
+            sendJson(exchange, 200, gson.toJson(allMovies));
+        } else {
+            handleFilteredMovieByYear(exchange, query, allMovies);
         }
     }
 
